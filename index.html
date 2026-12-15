@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lay/Back Sistema v9l</title>
+<title>Lay/Back Sistema v9m</title>
 <meta name="theme-color" content="#1a1a1a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -158,7 +158,7 @@ input[type=range]{width:100%;accent-color:#3266ad}
 <body>
 <div class="app">
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:1rem;flex-wrap:wrap">
-  <h1 style="margin:0">Lay/Back sistema v9l</h1>
+  <h1 style="margin:0">Lay/Back sistema v9m</h1>
   <span class="back-tag">BACK X</span><span class="back-tag">BACK Y</span><span class="lay-tag">LAY HT</span>
   <span class="save-ind" id="save-ind">Salvato</span>
   <button id="pwa-install-btn" onclick="pwsInstall()" style="display:none;font-size:11px;padding:3px 10px;background:#1a1a1a;color:#fff;border-color:#1a1a1a;border-radius:20px">⊕ Installa app</button>
@@ -174,6 +174,7 @@ input[type=range]{width:100%;accent-color:#3266ad}
   <button class="tab" onclick="sw('cfg')">Parametri</button>
   <button class="tab" onclick="sw('montecarlo')">Monte Carlo</button>
   <button class="tab" onclick="sw('live')">Live</button>
+  <button class="tab" onclick="sw('importa')">Importa</button>
   <button class="tab" onclick="sw('export')">Riepilogo</button>
 </div>
 
@@ -417,6 +418,20 @@ input[type=range]{width:100%;accent-color:#3266ad}
   </div>
 </div>
 
+<!-- IMPORTA -->
+<div class="pnl" id="pnl-importa">
+  <div class="sec" style="margin-top:0">Importa l'estratto conto dell'exchange</div>
+  <div class="infobox">Carica il file CSV "Estratto conto" scaricato dal sito. Il file viene letto solo sul tuo dispositivo: non viene inviato da nessuna parte. Il programma ricostruisce turni, sessioni, capitale e sequenze dalle giocate reali. Le volte successive basta caricare un estratto più recente: vengono aggiunte solo le giocate nuove.</div>
+  <div class="btn-row">
+    <button onclick="document.getElementById('imp-file').click()" style="background:#1a1a1a;color:#fff;border-color:#1a1a1a;font-weight:500">Scegli file CSV</button>
+    <span id="imp-fname" style="font-size:12px;color:#888;align-self:center"></span>
+  </div>
+  <input type="file" id="imp-file" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel,text/plain" style="display:none" onchange="impLoadFile(event)">
+  <div id="imp-result"></div>
+  <div id="imp-body"></div>
+  <div id="imp-last"></div>
+</div>
+
 <!-- EXPORT -->
 <div class="pnl" id="pnl-export">
   <div class="sec" style="margin-top:0">Riepilogo e condivisione</div>
@@ -539,7 +554,7 @@ function backLose(s){return s}   /* perdi stake intero */
 function backRecoveryStake(debt,profTarget,q){return enforceMin(r2((debt+profTarget)/((q-1)*(1-COMM))))}
 
 var CFG={
-  cap0:300, minStake:5, weeklyTarget:32, useHT:true, useX:true, useY:true, quota:2.8, prob:0.33, pct:[0.33,0.33,0.33],
+  cap0:300, minStake:5, weeklyTarget:32, useHT:true, useX:true, useY:true, importMap:{}, quota:2.8, prob:0.33, pct:[0.33,0.33,0.33],
   quotaXmin:3.0, martXmult:1.5, martXmax:8, probX:0.28,
   quotaYmin:2.0, martYmult:2.0, martYmax:6, probY:0.35,
   tp:5, tpAbs:0, dd:15, maxlib:6, streakAlert:3
@@ -571,7 +586,7 @@ function loadState(){
     if(sc){CFG=JSON.parse(sc);normCfg();}
     if(ss){STATE=JSON.parse(ss);if(!STATE.slotActive) STATE.slotActive=[true,true,true];if(!STATE.martX) STATE.martX=mkMart();if(!STATE.martY) STATE.martY=mkMart();if(!STATE.debtYHistory) STATE.debtYHistory=[0];if(!STATE.plYHistory) STATE.plYHistory=[];}
     if(CFG.minStake) MIN_STAKE=CFG.minStake;
-    syncSliders();return !!ss;
+    if(ss) normState();syncSliders();return !!ss;
   }catch(e){return false;}
 }
 function syncSliders(){
@@ -593,12 +608,13 @@ function sw(id){
   if(id==='cfg'){updateWeeklyStatus();initLiveCapEdit();}
   /* sessioni handled inline above */
   if(id==='export') renderExport();
+  if(id==='importa') renderImport();
   if(id==='campionati') renderCampionati();
   if(id==='suggerimenti') renderSuggerimenti();
   if(id==='seqXY') renderSeqXY();
 }
 
-function normCfg(){CFG.useHT=CFG.useHT!==false;CFG.useX=CFG.useX!==false;CFG.useY=CFG.useY!==false;}
+function normCfg(){CFG.useHT=CFG.useHT!==false;CFG.useX=CFG.useX!==false;CFG.useY=CFG.useY!==false;if(!CFG.importMap||typeof CFG.importMap!=='object') CFG.importMap={};}
 function htOn(){return CFG.useHT!==false}
 function xOn(){return CFG.useX!==false}
 function yOn(){return CFG.useY!==false}
@@ -967,7 +983,7 @@ function applyEsito(){
   if(!useX||_esitoX==='skip'){plX=0;/* tipologia spenta o saltata: sequenza X invariata */}
   else if(_esitoX){
     var incX=backWin(sx,qx);
-    plX=r2(incX-STATE.martX.seqLoss);
+    plX=incX;
     STATE.martX.seqWins++;STATE.martX.totalDebt=r2(STATE.martX.totalDebt+STATE.martX.seqLoss);
     STATE.martX.history.push({step:stepXb,result:'W',stake:sx,pl:plX});
     STATE.martX.step=1;STATE.martX.seqLoss=0;
@@ -984,7 +1000,7 @@ function applyEsito(){
   if(!useY||_esitoY==='skip'){plY=0;/* tipologia spenta o saltata: sequenza Y invariata */}
   else if(_esitoY){
     var incY=backWin(sy,qy);
-    plY=r2(incY-STATE.martY.seqLoss);
+    plY=incY;
     STATE.martY.seqWins++;STATE.martY.totalDebt=r2(STATE.martY.totalDebt+STATE.martY.seqLoss);
     STATE.martY.history.push({step:stepYb,result:'W',stake:sy,pl:plY});
     STATE.martY.step=1;STATE.martY.seqLoss=0;
@@ -1013,7 +1029,7 @@ function applyEsito(){
     activeSlots:act.slice(),camps,quotas,stakes,esiti:_esiti.slice(),plHT,
     campX,qx,sx,esitoX:exX,stepX:stepXb,stepXnext:STATE.martX.step,plX,
     campY,qy,sy,esitoY:exY,stepY:stepYb,stepYnext:STATE.martY.step,plY,
-    pl:totalPL,cap:STATE.cap,debt:STATE.debt.slice(),seqLossX:STATE.martX.seqLoss,seqLossY:STATE.martY.seqLoss};
+    pl:totalPL,cap:STATE.cap,debt:STATE.debt.slice(),seqLossX:STATE.martX.seqLoss,seqLossY:STATE.martY.seqLoss,t:Date.now()};
   STATE.allLog.push(logEntry);STATE.sessLog.push(logEntry);
 
   g('log-body').insertAdjacentHTML('afterbegin',buildLogRow(logEntry));
@@ -1032,8 +1048,8 @@ function applyEsito(){
 
 function undoLast(){
   if(!UNDO.length){g('alert-box').innerHTML='<div class="warnbox">Nessun turno da annullare.</div>';return;}
-  STATE=UNDO.pop();if(!STATE.slotActive) STATE.slotActive=[true,true,true];if(!STATE.martX) STATE.martX=mkMart();if(!STATE.martY) STATE.martY=mkMart();if(!STATE.debtYHistory) STATE.debtYHistory=[0];if(!STATE.plYHistory) STATE.plYHistory=[];
-  var row=g('log-body').firstChild;if(row) g('log-body').removeChild(row);
+  STATE=UNDO.pop();normState();if(!STATE.slotActive) STATE.slotActive=[true,true,true];if(!STATE.martX) STATE.martX=mkMart();if(!STATE.martY) STATE.martY=mkMart();if(!STATE.debtYHistory) STATE.debtYHistory=[0];if(!STATE.plYHistory) STATE.plYHistory=[];
+  rebuildLogTable();
   _esiti=[null,null,null];_esitoX=null;_esitoY=null;_manualStake=[null,null,null];_manualQuota=[null,null,null];_manualQuotaX=null;_manualStakeX=null;_manualQuotaY=null;_manualStakeY=null;_camps=['','',''];_campX='';_campY='';
   renderAll();g('alert-box').innerHTML='<div class="infobox">Turno annullato.</div>';saveState();
 }
@@ -1046,10 +1062,7 @@ function newSession(){
 }
 function hardReset(){
   UNDO=[];
-  STATE={cap:CFG.cap0,debt:[0,0,0],consec_win:[0,0,0],consec_loss:[0,0,0],slotActive:[true,true,true],globalStreak:0,
-    martX:mkMart(),martY:mkMart(),round:0,peak:CFG.cap0,sessStart:CFG.cap0,sessRound:0,sessNum:1,
-    capHistory:[CFG.cap0],debtHistory:[[0],[0],[0]],debtXHistory:[0],debtYHistory:[0],
-    plHTHistory:[],plXHistory:[],plYHistory:[],plHistory:[],allLog:[],sessLog:[],sessions:[]};
+  STATE=freshState(CFG.cap0);
   _esiti=[null,null,null];_esitoX=null;_esitoY=null;_manualStake=[null,null,null];_manualQuota=[null,null,null];_manualQuotaX=null;_manualStakeX=null;_manualQuotaY=null;_manualStakeY=null;_camps=['','',''];_campX='';_campY='';
   g('log-body').innerHTML='';g('alert-box').innerHTML='';
   Object.values(CHARTS).forEach(c=>{try{c.destroy();}catch(e){}});Object.keys(CHARTS).forEach(k=>delete CHARTS[k]);
@@ -1092,7 +1105,7 @@ function applyCap0(){
 }
 function applyConfig(){
   MIN_STAKE=+g('minStake').value||1;
-  CFG={cap0:Math.max(10,+g('cap0').value||300),minStake:MIN_STAKE,useHT:htOn(),useX:xOn(),useY:yOn(),weeklyTarget:+g('weeklyTarget').value||32,quota:+g('quota').value,prob:+g('prob').value/100,pct:[+g('pct1').value,+g('pct2').value,+g('pct3').value],
+  CFG={cap0:Math.max(10,+g('cap0').value||300),minStake:MIN_STAKE,useHT:htOn(),useX:xOn(),useY:yOn(),importMap:CFG.importMap||{},weeklyTarget:+g('weeklyTarget').value||32,quota:+g('quota').value,prob:+g('prob').value/100,pct:[+g('pct1').value,+g('pct2').value,+g('pct3').value],
     quotaXmin:+g('quotaXmin').value,martXmult:+g('martXmult').value,martXmax:+g('martXmax').value,probX:+g('probX').value/100,
     quotaYmin:+g('quotaYmin').value,martYmult:+g('martYmult').value,martYmax:+g('martYmax').value,probY:+g('probY').value/100,
     tp:+g('tp').value,tpAbs:+g('tpAbs').value,dd:+g('dd').value,maxlib:+g('maxlib').value,streakAlert:+g('streakAlert').value};
@@ -1122,7 +1135,7 @@ function renderSeqXY(){
 
 /* ── SESSIONI ── */
 function renderSessions(){
-  var all=STATE.sessions,totalPL=r2(STATE.cap-CFG.cap0),winSess=all.filter(s=>s.pl>0).length;
+  var all=STATE.sessions,totalPL=r2(STATE.cap-refCap()),winSess=all.filter(s=>s.pl>0).length;
   g('sess-summary').innerHTML=`<div class="mc"><div class="ml">Sessioni</div><div class="mv">${all.length+1}</div><div class="ms">corrente: #${STATE.sessNum}</div></div><div class="mc"><div class="ml">P/L globale</div><div class="mv ${totalPL>=0?'pos':'neg'}">${fp(totalPL)}</div></div><div class="mc"><div class="ml">Sessioni positive</div><div class="mv pos">${winSess}</div><div class="ms">su ${all.length} chiuse</div></div><div class="mc"><div class="ml">Turni totali</div><div class="mv">${STATE.round}</div></div>`;
   var html='';all.slice().reverse().forEach(s=>{html+=`<div class="sess-card"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:500">Sessione ${s.num}</span><span style="font-size:13px;font-weight:500;color:${s.pl>=0?'#2d7a4f':'#b22'}">${fp(s.pl)}</span></div><div style="font-size:11px;color:#888;margin-top:3px">${s.turni} turni · da ${feu(s.startCap)} a ${feu(s.endCap)}</div></div>`;});
   html+=`<div class="sess-card" style="border-left:3px solid #3266ad"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:500">Sessione ${STATE.sessNum} (corrente)</span><span style="font-size:13px;font-weight:500;color:${STATE.cap>=STATE.sessStart?'#2d7a4f':'#b22'}">${fp(r2(STATE.cap-STATE.sessStart))}</span></div><div style="font-size:11px;color:#888;margin-top:3px">${STATE.sessRound} turni · capitale: ${feu(STATE.cap)}</div></div>`;
@@ -1136,7 +1149,7 @@ function buildAnalisi(){
   var labels=h.map((_,i)=>i===0?'Start':'T'+i);
   var ddFP=h.map((_,i)=>{var pk=Math.max(...h.slice(0,i+1));return r2((1-h[i]/pk)*100);});
   var cumPL=[0];for(var i=0;i<STATE.plHistory.length;i++) cumPL.push(r2(cumPL[cumPL.length-1]+STATE.plHistory[i]));
-  var pnl=r2(STATE.cap-CFG.cap0);
+  var pnl=r2(STATE.cap-refCap());
   g('analisi-metrics').innerHTML=`<div class="mc"><div class="ml">Capitale</div><div class="mv">${feu(STATE.cap)}</div></div><div class="mc"><div class="ml">P/L netto</div><div class="mv ${pnl>=0?'pos':'neg'}">${fp(pnl)}</div></div><div class="mc"><div class="ml">Drawdown max</div><div class="mv neg">${Math.max(0,...ddFP).toFixed(1)}%</div></div><div class="mc"><div class="ml">Turni totali</div><div class="mv">${STATE.round}</div></div>`;
   mkChart('capChart','line',labels,[{data:h,borderColor:'#3266ad',backgroundColor:'rgba(50,102,173,0.07)',fill:true,tension:0.35,pointRadius:h.length<30?3:0,borderWidth:2}],{scales:{y:{ticks:{callback:v=>'€'+Math.round(v)}}}});
   var plLabs=STATE.plHistory.map((_,i)=>'T'+(i+1));
@@ -1265,7 +1278,7 @@ function buildRiepilogoText(){
   var wr=pls.length?Math.round(wins.length/pls.length*100):0;
   var sumW=wins.reduce((a,b)=>a+b,0),sumL=losses.reduce((a,b)=>a+b,0);
   var pf=(wins.length&&losses.length)?r2(sumW/Math.abs(sumL)):0;
-  var totalPL=r2(STATE.cap-CFG.cap0),sessPL=r2(STATE.cap-STATE.sessStart);
+  var totalPL=r2(STATE.cap-refCap()),sessPL=r2(STATE.cap-STATE.sessStart);
   var now=new Date();
   var ds=now.getDate()+'/'+(now.getMonth()+1)+'/'+now.getFullYear()+' '+now.getHours()+':'+(now.getMinutes()<10?'0':'')+now.getMinutes();
   var tip=[];tip.push('HT lay '+(htOn()?'ON':'OFF'));tip.push('Back X '+(xOn()?'ON':'OFF'));tip.push('Back Y '+(yOn()?'ON':'OFF'));
@@ -1273,8 +1286,12 @@ function buildRiepilogoText(){
   L.push('');
   L.push('CAPITALE');
   L.push('  Iniziale:  '+feu(CFG.cap0));
+  if(STATE.adj&&STATE.adj.dep) L.push('  Depositi:  '+fp(STATE.adj.dep));
+  if(STATE.adj&&STATE.adj.pre) L.push('  Prelievi:  '+fp(STATE.adj.pre));
+  if(STATE.adj&&STATE.adj.fuori) L.push('  Fuori sistema: '+fp(STATE.adj.fuori));
+  if(STATE.adj&&STATE.adj.align) L.push('  Rettifiche: '+fp(STATE.adj.align));
   L.push('  Attuale:   '+feu(STATE.cap));
-  L.push('  P/L tot.:  '+fp(totalPL)+' ('+pct(r2(totalPL/CFG.cap0*100))+')');
+  L.push('  P/L sistema: '+fp(totalPL)+' ('+pct(refCap()>0?r2(totalPL/refCap()*100):0)+')');
   L.push('  P/L sess.: '+fp(sessPL));
   L.push('  Picco:     '+feu(STATE.peak));
   L.push('');
@@ -1374,19 +1391,13 @@ function previewCapEdit(){
 function applyCapEdit(){
   var v=parseFloat(g('cap-edit').value);
   if(isNaN(v)||v<=0){alert('Inserisci un valore valido.');return;}
-  var newCap=r2(v);
-  var diff=r2(newCap-STATE.cap);
+  var diff=r2(v-STATE.cap);
+  if(diff===0){var l0=g('cap-edit-log');if(l0) l0.textContent='Nessuna variazione.';return;}
   UNDO.push(JSON.parse(JSON.stringify(STATE)));
-  STATE.cap=newCap;
-  if(newCap>STATE.peak) STATE.peak=newCap;
-  STATE.capHistory.push(newCap);
-  for(var i=0;i<3;i++) STATE.debtHistory[i].push(STATE.debt[i]);
-  STATE.debtXHistory.push(STATE.martX.seqLoss);STATE.debtYHistory.push(STATE.martY.seqLoss);
-  STATE.plHistory.push(diff);STATE.plHTHistory.push(0);STATE.plXHistory.push(0);STATE.plYHistory.push(0);
-  var logEl=g('cap-edit-log');if(logEl) logEl.textContent='Capitale aggiornato: '+feu(newCap)+' (variazione: '+(diff>=0?'+':'')+feu(diff)+')';
-  renderAll();saveState();renderExport();
+  applyAdjustment(diff,'align','Modifica manuale del capitale');
+  var logEl=g('cap-edit-log');if(logEl) logEl.textContent='Capitale aggiornato a '+feu(v)+' ('+fp(diff)+'). Registrato come rettifica: non conta come profitto o perdita.';
+  renderAll();updateWeeklyStatus();saveState();renderExport();
 }
-
 
 /* ══ LIVE VIEW ══ */
 function renderLive(){
@@ -1430,9 +1441,9 @@ function calcROI(){
   var plAnnoBase=r2(meanPL*turniAnno);
   var plAnnoOtt=r2((meanPL+stdDev)*turniAnno);
   var plAnnoPess=r2((meanPL-stdDev)*turniAnno);
-  var roiBase=CFG.cap0>0?r2(plAnnoBase/CFG.cap0*100):0;
-  var roiOtt=CFG.cap0>0?r2(plAnnoOtt/CFG.cap0*100):0;
-  var roiPess=CFG.cap0>0?r2(plAnnoPess/CFG.cap0*100):0;
+  var roiBase=refCap()>0?r2(plAnnoBase/refCap()*100):0;
+  var roiOtt=refCap()>0?r2(plAnnoOtt/refCap()*100):0;
+  var roiPess=refCap()>0?r2(plAnnoPess/refCap()*100):0;
   var wins=pls.filter(v=>v>0),losses=pls.filter(v=>v<0);
   var wr=pls.length?Math.round(wins.length/pls.length*100):0;
   var pf=losses.length&&wins.length?r2(wins.reduce((a,b)=>a+b,0)/Math.abs(losses.reduce((a,b)=>a+b,0))):0;
@@ -1565,7 +1576,7 @@ function calcSharpe(){
   var sharpeRaw=stdDev>0?r2(mean/stdDev):0;
   var sortinoRaw=downDev>0?r2(mean/downDev):0;
   var maxDD=Math.max(0,...STATE.capHistory.map((_,i)=>{var pk=Math.max(...STATE.capHistory.slice(0,i+1));return r2((1-STATE.capHistory[i]/pk)*100);}));
-  var calmar=maxDD>0?r2((mean*n/CFG.cap0*100)/maxDD):0;
+  var calmar=maxDD>0?r2((mean*n/refCap()*100)/maxDD):0;
   return{mean,stdDev:r2(stdDev),downDev:r2(downDev),sharpeRaw,sortinoRaw,sharpe,sortino,maxDD,calmar,n};
 }
 
@@ -1642,16 +1653,23 @@ function renderKellySharpe(){
 
 /* ══ OBIETTIVO SETTIMANALE ══ */
 function getWeeklyPL(){
-  /* usa gli ultimi turni proporzionali alla frequenza storica come stima "settimana corrente" */
   var log=STATE.allLog;
   if(!log.length) return{pl:0,turni:0,startCap:CFG.cap0,pct:0};
+  var withT=log.filter(function(r){return r.t;});
+  if(withT.length){
+    var d=new Date(),dow=(d.getDay()+6)%7;
+    var mon=new Date(d.getFullYear(),d.getMonth(),d.getDate()-dow,0,0,0).getTime();
+    var wk=withT.filter(function(r){return r.t>=mon;});
+    var plw=r2(wk.reduce(function(s,r){return s+r.pl;},0));
+    var sc=r2(STATE.cap-plw);
+    return{pl:plw,turni:wk.length,startCap:sc,pct:sc>0?r2(plw/sc*100):0};
+  }
   var totalSess=STATE.sessions.length+1;
   var turniStima=Math.max(1,Math.round(STATE.round/totalSess*2));
   var recent=log.slice(-turniStima);
-  var pl=r2(recent.reduce((s,r)=>s+r.pl,0));
+  var pl=r2(recent.reduce(function(s,r){return s+r.pl;},0));
   var startCap=recent.length>0?r2(recent[0].cap-recent[0].pl):STATE.sessStart;
-  var pct=startCap>0?r2(pl/startCap*100):0;
-  return{pl,turni:recent.length,startCap,pct};
+  return{pl:pl,turni:recent.length,startCap:startCap,pct:startCap>0?r2(pl/startCap*100):0};
 }
 
 function buildWeeklyHTML(compact){
@@ -1748,7 +1766,7 @@ function importJSON(evt){
       if(!payload.cfg||!payload.state) throw new Error('Formato non valido');
       if(!confirm('Importare il backup del '+new Date(payload.exportDate).toLocaleDateString('it-IT')+'?\nQuesto sovrascriverà tutti i dati attuali ('+STATE.round+' turni).')){return;}
       CFG=payload.cfg;normCfg();
-      STATE=payload.state;
+      STATE=payload.state;normState();
       if(!STATE.slotActive) STATE.slotActive=[true,true,true];
       if(!STATE.martX) STATE.martX=mkMart();
       if(!STATE.martY) STATE.martY=mkMart();
@@ -1762,7 +1780,7 @@ function importJSON(evt){
       /* Rebuild session log display from allLog filtered by current session */
       var sessLog=STATE.allLog.filter(r=>r.sessNum===STATE.sessNum);
       STATE.sessLog=sessLog;
-      sessLog.slice().reverse().forEach(r=>{g('log-body').insertAdjacentHTML('beforeend',buildLogRow(r));});
+      rebuildLogTable();
       saveState();
       renderAll();updateWeeklyStatus();
       var el=g('json-status');
@@ -1969,7 +1987,7 @@ function initLiveCapEdit(){
   var el = document.getElementById('cap-live-edit');
   if(el) el.value = STATE.cap.toFixed(2);
   var log = document.getElementById('live-cap-log');
-  if(log) log.textContent = 'Capitale attuale: ' + feu(STATE.cap) + ' · Iniziale: ' + feu(CFG.cap0) + ' · P/L tot: ' + fp(r2(STATE.cap - CFG.cap0));
+  if(log) log.textContent = 'Capitale attuale: ' + feu(STATE.cap) + ' · Iniziale: ' + feu(CFG.cap0) + ' · P/L sistema: ' + fp(r2(STATE.cap - refCap()));
 }
 
 function previewLiveCapEdit(){
@@ -1983,34 +2001,417 @@ function previewLiveCapEdit(){
 }
 
 function applyLiveCapEdit(){
-  var v = parseFloat(document.getElementById('cap-live-edit').value);
-  if(isNaN(v) || v <= 0){ alert('Inserisci un valore valido maggiore di zero.'); return; }
-  var newCap = r2(v);
-  var diff = r2(newCap - STATE.cap);
-  if(diff === 0){ 
-    document.getElementById('live-cap-log').textContent = 'Nessuna variazione.'; 
-    return; 
-  }
+  var v=parseFloat(document.getElementById('cap-live-edit').value);
+  if(isNaN(v)||v<=0){alert('Inserisci un valore valido maggiore di zero.');return;}
+  var diff=r2(v-STATE.cap);
+  if(diff===0){document.getElementById('live-cap-log').textContent='Nessuna variazione.';return;}
   UNDO.push(JSON.parse(JSON.stringify(STATE)));
-  STATE.cap = newCap;
-  if(newCap > STATE.peak) STATE.peak = newCap;
-  STATE.capHistory.push(newCap);
-  for(var i = 0; i < 3; i++) STATE.debtHistory[i].push(STATE.debt[i]);
-  STATE.debtXHistory.push(STATE.martX.seqLoss);
-  STATE.debtYHistory.push(STATE.martY.seqLoss);
-  STATE.plHistory.push(diff);
-  STATE.plHTHistory.push(0);
-  STATE.plXHistory.push(0);
-  STATE.plYHistory.push(0);
-  var d = new Date();
-  var ts = d.getDate() + '/' + (d.getMonth()+1) + ' ' + d.getHours() + ':' + (d.getMinutes()<10?'0':'') + d.getMinutes();
-  var logEl = document.getElementById('live-cap-log');
-  if(logEl) logEl.textContent = 'Aggiornato ' + ts + ': ' + feu(r2(newCap - diff)) + ' → ' + feu(newCap) + ' (' + (diff>=0?'+':'') + feu(diff) + ')';
-  var prev = document.getElementById('live-cap-preview');
-  if(prev) prev.textContent = '';
-  renderAll();
-  updateWeeklyStatus();
-  saveState();
+  applyAdjustment(diff,'align','Modifica manuale del capitale');
+  var d=new Date();
+  var ts=d.getDate()+'/'+(d.getMonth()+1)+' '+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes();
+  var logEl=document.getElementById('live-cap-log');
+  if(logEl) logEl.textContent='Aggiornato '+ts+': '+feu(r2(v-diff))+' → '+feu(v)+' ('+fp(diff)+'). Registrato come rettifica, non come profitto o perdita.';
+  var prev=document.getElementById('live-cap-preview');if(prev) prev.textContent='';
+  renderAll();updateWeeklyStatus();saveState();
+}
+
+/* ══ STATO INIZIALE / RETTIFICHE DI CAPITALE ══ */
+function freshState(c){
+  return {cap:c,debt:[0,0,0],consec_win:[0,0,0],consec_loss:[0,0,0],slotActive:[true,true,true],globalStreak:0,
+    martX:mkMart(),martY:mkMart(),round:0,peak:c,sessStart:c,sessRound:0,sessNum:1,
+    capHistory:[c],debtHistory:[[0],[0],[0]],debtXHistory:[0],debtYHistory:[0],
+    plHTHistory:[],plXHistory:[],plYHistory:[],plHistory:[],allLog:[],sessLog:[],sessions:[],
+    adj:{dep:0,pre:0,fuori:0,align:0},adjLog:[],imp:null,sessDay:null};
+}
+function normState(){
+  if(!STATE.adj) STATE.adj={dep:0,pre:0,fuori:0,align:0};
+  ['dep','pre','fuori','align'].forEach(function(k){if(typeof STATE.adj[k]!=='number') STATE.adj[k]=0;});
+  if(!Array.isArray(STATE.adjLog)) STATE.adjLog=[];
+  if(STATE.imp===undefined) STATE.imp=null;
+  if(STATE.sessDay===undefined) STATE.sessDay=null;
+}
+function adjTotal(){var a=STATE.adj||{};return r2((a.dep||0)+(a.pre||0)+(a.fuori||0)+(a.align||0));}
+function refCap(){return r2(CFG.cap0+adjTotal());}
+/* Depositi, prelievi e giocate fuori sistema cambiano il saldo ma non sono P/L del sistema:
+   lo storico del capitale viene riallineato (come se fossero sempre esistiti) così
+   drawdown, picchi e P/L restano coerenti. */
+function applyAdjustment(A,kind,desc,t){
+  A=r2(A);if(!A) return;
+  normState();
+  STATE.capHistory=STATE.capHistory.map(function(v){return r2(v+A);});
+  STATE.cap=r2(STATE.cap+A);STATE.peak=r2(STATE.peak+A);STATE.sessStart=r2(STATE.sessStart+A);
+  STATE.adj[kind]=r2((STATE.adj[kind]||0)+A);
+  STATE.adjLog.push({t:t||Date.now(),kind:kind,amount:A,desc:desc||''});
+  if(STATE.adjLog.length>400) STATE.adjLog.shift();
+}
+function rebuildLogTable(){
+  var lb=g('log-body');if(!lb) return;
+  lb.innerHTML='';
+  (STATE.sessLog||[]).slice().reverse().slice(0,200).forEach(function(r){lb.insertAdjacentHTML('beforeend',buildLogRow(r));});
+}
+function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+/* ══ IMPORT ESTRATTO CONTO ══ */
+var IMP={rows:null,file:'',fromT:null,mode:'rebuild',bad:0,markets:[]};
+var IMP_MESI={gen:0,feb:1,mar:2,apr:3,mag:4,giu:5,lug:6,ago:7,set:8,ott:9,nov:10,dic:11};
+
+function impCSV(text,delim){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  var rows=[],row=[],f='',q=false,i=0,n=text.length;
+  while(i<n){
+    var c=text[i];
+    if(q){
+      if(c==='"'){if(text[i+1]==='"'){f+='"';i+=2;continue;}q=false;i++;continue;}
+      f+=c;i++;continue;
+    }
+    if(c==='"'){q=true;i++;continue;}
+    if(c===delim){row.push(f);f='';i++;continue;}
+    if(c==='\r'){i++;continue;}
+    if(c==='\n'){row.push(f);rows.push(row);row=[];f='';i++;continue;}
+    f+=c;i++;
+  }
+  if(f!==''||row.length){row.push(f);rows.push(row);}
+  return rows;
+}
+function impNum(s){
+  if(s==null) return 0;
+  s=String(s).trim();
+  if(s===''||s==='--') return 0;
+  var v=parseFloat(s.replace(/\./g,'').replace(',','.'));
+  return isNaN(v)?0:v;
+}
+function impDate(s){
+  s=String(s||'');
+  var m=/^\s*(\d{1,2})[-\/\s]([A-Za-zàù]{3,})\.?[-\/\s](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(s);
+  if(m){
+    var mo=IMP_MESI[m[2].toLowerCase().slice(0,3)];if(mo===undefined) return null;
+    var y=+m[3];if(y<100) y+=2000;
+    return new Date(y,mo,+m[1],+m[4],+m[5],+(m[6]||0)).getTime();
+  }
+  m=/^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(s);
+  if(m){var y2=+m[3];if(y2<100) y2+=2000;return new Date(y2,+m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0)).getTime();}
+  return null;
+}
+function impDay(t){var d=new Date(t);return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function impFmt(t){var d=new Date(t);return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+String(d.getFullYear()).slice(-2)+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+function impFmtDay(t){var d=new Date(t);return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear();}
+
+function impParse(text){
+  var nl=text.indexOf('\n');
+  var first=text.slice(0,nl>0?nl:text.length);
+  var delim=(first.split(';').length>first.split(',').length)?';':',';
+  var raw=impCSV(text,delim);
+  var hi=-1;
+  for(var k=0;k<Math.min(raw.length,6);k++){
+    var low=raw[k].join('|').toLowerCase();
+    if(low.indexOf('dettagli')>=0&&low.indexOf('saldo')>=0){hi=k;break;}
+  }
+  if(hi<0) return {error:'Intestazione non riconosciuta: il file deve avere le colonne Data, Dettagli, Entrate, Uscite e Saldo Totale.'};
+  var H=raw[hi].map(function(s){return String(s).toLowerCase().trim();});
+  function col(re){for(var j=0;j<H.length;j++) if(re.test(H[j])) return j;return -1;}
+  var cD=col(/^data/),cT=col(/dettagli/),cE=col(/^entrate/),cU=col(/^uscite/),cS=col(/saldo/),cBi=col(/bonus ricevuti/),cBo=col(/bonus utilizzati/);
+  if(cD<0||cT<0||cE<0||cU<0||cS<0) return {error:'Colonne mancanti: servono Data, Dettagli, Entrate, Uscite e Saldo Totale.'};
+  var out=[],bad=0;
+  for(var r=hi+1;r<raw.length;r++){
+    var a=raw[r];
+    if(!a||a.length<5||!String(a[cD]||'').trim()) continue;
+    var t=impDate(a[cD]);
+    if(t===null){bad++;continue;}
+    var det=String(a[cT]||'').trim();
+    var m=/^(.*?)\s*Codice:\s*(\d+)\s*$/.exec(det);
+    var body=m?m[1].trim():det,code=m?m[2]:'';
+    var ent=impNum(a[cE]),usc=impNum(a[cU]);
+    var bi=cBi>=0?impNum(a[cBi]):0,bo=cBo>=0?impNum(a[cBo]):0;
+    var kind='bet',evento='',mercato='';
+    if(/^(deposito|prelievo)$/i.test(body)) kind='cap';
+    else{
+      var p=body.indexOf(' / ');
+      if(p>0){evento=body.slice(0,p).trim();mercato=body.slice(p+3).trim();}
+      else kind='cap';
+    }
+    out.push({t:t,idx:out.length,key:(code||('r'+r))+'@'+t,code:code,body:body,kind:kind,evento:evento,mercato:mercato,
+      mov:r2(ent+usc+bi-bo),pl:r2(ent+usc),saldo:impNum(a[cS])});
+  }
+  /* il file è dal più recente al più vecchio: a parità di orario si inverte l'ordine del file */
+  out.sort(function(a,b){return a.t!==b.t?a.t-b.t:b.idx-a.idx;});
+  return {rows:out,bad:bad};
+}
+function impDefaultCat(mk){
+  var s=String(mk||'').toLowerCase();
+  if(/tempo/.test(s)&&/(goal|gol) 0,5/.test(s)) return 'HT';
+  if(/^esito finale$/.test(s)) return 'X';
+  return 'F';
+}
+function impCat(r){
+  if(r.kind==='cap'){
+    var b=r.body.toLowerCase();
+    return b.indexOf('depos')===0?'dep':b.indexOf('prelie')===0?'pre':'F';
+  }
+  var m=(CFG.importMap||{})[r.mercato];
+  return m||impDefaultCat(r.mercato);
+}
+function impSelect(rows,fromT,mode){
+  var imp=STATE.imp;
+  if(mode==='new'&&imp){
+    var codes={};(imp.codes||[]).forEach(function(c){codes[c]=1;});
+    return rows.filter(function(r){return r.t>imp.lastT||(r.t===imp.lastT&&!codes[r.key]);});
+  }
+  return rows.filter(function(r){return r.t>=fromT;});
+}
+/* Trasforma le righe in "turni" e rettifiche. Le giocate HT chiuse a meno di 45 minuti
+   l'una dall'altra (max 3, stesso giorno) formano un turno; ogni giocata X o Y è un turno. */
+function impItems(sel,foldLeading){
+  var i0=0,base=null;
+  if(foldLeading){
+    while(i0<sel.length&&sel[i0].kind==='cap'&&(impCat(sel[i0])==='dep'||impCat(sel[i0])==='pre')){base=sel[i0].saldo;i0++;}
+  }
+  var rows=sel.slice(i0);
+  var out={items:[],i0:i0,base:base,counts:{ht:0,x:0,y:0,f:0,dep:0,pre:0,nul:0},pl:{ht:0,x:0,y:0,f:0},depSum:0,preSum:0,nTurns:0,htTurns:0};
+  var items=out.items,htB=[];
+  rows.forEach(function(r){
+    if(r.kind==='cap'){
+      var cc=impCat(r);
+      if(cc==='dep'){out.counts.dep++;out.depSum=r2(out.depSum+r.mov);items.push({type:'adj',kind:'dep',amount:r.mov,desc:'Deposito',t:r.t,o:0});}
+      else if(cc==='pre'){out.counts.pre++;out.preSum=r2(out.preSum+r.mov);items.push({type:'adj',kind:'pre',amount:r.mov,desc:'Prelievo',t:r.t,o:0});}
+      else{out.counts.f++;out.pl.f=r2(out.pl.f+r.mov);items.push({type:'adj',kind:'fuori',amount:r.mov,desc:r.body,t:r.t,o:0});}
+      return;
+    }
+    if(r.pl===0){out.counts.nul++;return;}
+    var c=impCat(r);
+    if(c==='HT') htB.push(r);
+    else if(c==='X'){out.counts.x++;out.pl.x=r2(out.pl.x+r.pl);items.push({type:'turn',t:r.t,o:1,x:r});}
+    else if(c==='Y'){out.counts.y++;out.pl.y=r2(out.pl.y+r.pl);items.push({type:'turn',t:r.t,o:1,y:r});}
+    else{out.counts.f++;out.pl.f=r2(out.pl.f+r.pl);items.push({type:'adj',kind:'fuori',amount:r.pl,desc:r.evento+' / '+r.mercato,t:r.t,o:0});}
+  });
+  var cur=null;
+  htB.forEach(function(r){
+    out.counts.ht++;out.pl.ht=r2(out.pl.ht+r.pl);
+    if(cur&&(r.t-cur.last)<=45*60000&&cur.bets.length<3&&impDay(cur.last)===impDay(r.t)){cur.bets.push(r);cur.last=r.t;}
+    else{cur={bets:[r],last:r.t};cur.item={type:'turn',t:r.t,o:1,ht:cur};items.push(cur.item);out.htTurns++;}
+    cur.item.t=cur.last;
+  });
+  items.sort(function(a,b){return a.t!==b.t?a.t-b.t:a.o-b.o;});
+  out.nTurns=items.filter(function(i){return i.type==='turn';}).length;
+  return out;
+}
+function impMart(m,win,stake,pl,max){
+  var stepB=m.step;
+  if(win){m.seqWins++;m.totalDebt=r2(m.totalDebt+m.seqLoss);m.history.push({step:stepB,result:'W',stake:stake,pl:pl});m.step=1;m.seqLoss=0;}
+  else{
+    m.seqLoss=r2(m.seqLoss+Math.abs(pl));m.history.push({step:stepB,result:'L',stake:stake,pl:pl});
+    if(stepB>=max){m.totalDebt=r2(m.totalDebt+m.seqLoss);m.sequences++;m.step=1;m.seqLoss=0;}
+    else m.step=stepB+1;
+  }
+  return stepB;
+}
+function impTurn(it){
+  var day=impDay(it.t);
+  if(STATE.sessDay===null||STATE.sessDay===undefined) STATE.sessDay=day;
+  else if(STATE.sessDay!==day){
+    if(STATE.sessRound>0){
+      STATE.sessions.push({num:STATE.sessNum,turni:STATE.sessRound,startCap:STATE.sessStart,endCap:STATE.cap,pl:r2(STATE.cap-STATE.sessStart)});
+      STATE.sessNum++;STATE.sessRound=0;STATE.sessStart=STATE.cap;STATE.sessLog=[];STATE.globalStreak=0;
+    }
+    STATE.sessDay=day;
+  }
+  var act=[],stakes=[0,0,0],quotas=[CFG.quota,CFG.quota,CFG.quota],esiti=[null,null,null],plHT=0;
+  if(it.ht){
+    it.ht.bets.forEach(function(b,i){
+      act.push(i);var win=b.pl>0;esiti[i]=win;
+      stakes[i]=win?r2(b.pl/(1-COMM)):r2(Math.abs(b.pl)/(CFG.quota-1));
+      plHT=r2(plHT+b.pl);
+      if(win){STATE.debt[i]=0;STATE.consec_win[i]++;STATE.consec_loss[i]=0;}
+      else{STATE.debt[i]=r2(STATE.debt[i]+Math.abs(b.pl));STATE.consec_win[i]=0;STATE.consec_loss[i]++;}
+    });
+  }
+  var plX=0,exX=null,sx=0,qx=null,stX=STATE.martX.step;
+  if(it.x){qx=CFG.quotaXmin;exX=it.x.pl>0;plX=it.x.pl;sx=exX?r2(it.x.pl/((qx-1)*(1-COMM))):r2(Math.abs(it.x.pl));impMart(STATE.martX,exX,sx,plX,CFG.martXmax);}
+  var plY=0,exY=null,sy=0,qy=null,stY=STATE.martY.step;
+  if(it.y){qy=CFG.quotaYmin;exY=it.y.pl>0;plY=it.y.pl;sy=exY?r2(it.y.pl/((qy-1)*(1-COMM))):r2(Math.abs(it.y.pl));impMart(STATE.martY,exY,sy,plY,CFG.martYmax);}
+  var totalPL=r2(plHT+plX+plY);
+  if(totalPL>0) STATE.globalStreak=STATE.globalStreak>0?STATE.globalStreak+1:1;
+  else if(totalPL<0) STATE.globalStreak=STATE.globalStreak<0?STATE.globalStreak-1:-1;
+  else STATE.globalStreak=0;
+  STATE.cap=r2(STATE.cap+totalPL);
+  if(STATE.cap>STATE.peak) STATE.peak=STATE.cap;
+  STATE.capHistory.push(STATE.cap);
+  for(var i=0;i<3;i++) STATE.debtHistory[i].push(STATE.debt[i]);
+  STATE.debtXHistory.push(STATE.martX.seqLoss);STATE.debtYHistory.push(STATE.martY.seqLoss);
+  STATE.plHTHistory.push(plHT);STATE.plXHistory.push(plX);STATE.plYHistory.push(plY);STATE.plHistory.push(totalPL);
+  STATE.round++;STATE.sessRound++;
+  var ev=it.ht?it.ht.bets.map(function(b){return b.evento;}):[(it.x||it.y).evento];
+  var entry={round:STATE.round,sessNum:STATE.sessNum,sessRound:STATE.sessRound,activeSlots:act,camps:['','',''],quotas:quotas,stakes:stakes,esiti:esiti,plHT:plHT,
+    campX:'',qx:qx,sx:sx,esitoX:exX,stepX:stX,stepXnext:STATE.martX.step,plX:plX,
+    campY:'',qy:qy,sy:sy,esitoY:exY,stepY:stY,stepYnext:STATE.martY.step,plY:plY,
+    pl:totalPL,cap:STATE.cap,debt:STATE.debt.slice(),seqLossX:STATE.martX.seqLoss,seqLossY:STATE.martY.seqLoss,t:it.t,imp:true,ev:ev};
+  STATE.allLog.push(entry);STATE.sessLog.push(entry);
+}
+function impApply(sel,mode,fileName){
+  if(!sel.length) return null;
+  try{localStorage.setItem('lay_state_prev',JSON.stringify({cfg:CFG,state:STATE}));}catch(e){}
+  var prevImp=STATE.imp;
+  var rebuild=(mode==='rebuild'||!prevImp);
+  var plan;
+  if(rebuild){
+    plan=impItems(sel,true);
+    var base=plan.base;
+    if(base===null) base=r2(sel[0].saldo-sel[0].mov);
+    CFG.cap0=Math.max(10,r2(base));
+    STATE=freshState(CFG.cap0);MC_CACHE=null;UNDO=[];
+  } else {
+    plan=impItems(sel,false);
+    var b0=r2(sel[0].saldo-sel[0].mov),d0=r2(b0-STATE.cap);
+    if(Math.abs(d0)>=0.01) applyAdjustment(d0,'align','Allineamento al saldo dell\'exchange',sel[0].t-1);
+  }
+  plan.items.forEach(function(it){
+    if(it.type==='adj') applyAdjustment(it.amount,it.kind,it.desc,it.t);
+    else impTurn(it);
+  });
+  var last=sel[sel.length-1];
+  var d1=r2(last.saldo-STATE.cap);
+  if(Math.abs(d1)>0.05) applyAdjustment(d1,'align','Allineamento al saldo dell\'exchange',last.t);
+  else if(d1!==0){STATE.cap=last.saldo;STATE.capHistory[STATE.capHistory.length-1]=last.saldo;}
+  var codes=rebuild?[]:((prevImp&&prevImp.codes)||[]).slice();
+  sel.forEach(function(r){codes.push(r.key);});
+  STATE.imp={codes:codes,lastT:last.t,lastSaldo:last.saldo,file:fileName||'',when:Date.now(),rows:(rebuild?0:((prevImp&&prevImp.rows)||0))+sel.length};
+  plan.rebuild=rebuild;
+  return plan;
+}
+
+/* ── interfaccia ── */
+function impLoadFile(evt){
+  var f=evt.target.files&&evt.target.files[0];if(!f) return;
+  var rd=new FileReader();
+  rd.onload=function(e){impLoadText(String(e.target.result),f.name);evt.target.value='';};
+  rd.onerror=function(){var b=g('imp-body');if(b) b.innerHTML='<div class="dangerbox">Impossibile leggere il file.</div>';};
+  rd.readAsText(f,'utf-8');
+}
+function impLoadText(text,name){
+  var res=impParse(text);
+  var fn=g('imp-fname');if(fn) fn.textContent=name||'';
+  var rs=g('imp-result');if(rs) rs.innerHTML='';
+  if(res.error||!res.rows||!res.rows.length){
+    IMP.rows=null;
+    var b=g('imp-body');if(b) b.innerHTML='<div class="dangerbox">'+escH(res.error||'Nessuna riga valida nel file.')+'</div>';
+    return;
+  }
+  IMP.rows=res.rows;IMP.file=name||'';IMP.bad=res.bad||0;
+  var dep=null;
+  res.rows.forEach(function(r){if(r.kind==='cap'&&impCat(r)==='dep') dep=r.t;});
+  var d0=new Date(dep!==null?dep:res.rows[0].t);
+  IMP.fromT=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()).getTime();
+  IMP.mode=STATE.imp?'new':'rebuild';
+  renderImport();
+}
+function impSetFrom(v){
+  var p=String(v||'').split('-');if(p.length!==3) return;
+  IMP.fromT=new Date(+p[0],+p[1]-1,+p[2]).getTime();renderImport();
+}
+function impAllHistory(){
+  if(!IMP.rows||!IMP.rows.length) return;
+  var d0=new Date(IMP.rows[0].t);IMP.fromT=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()).getTime();renderImport();
+}
+function impSetMode(m){IMP.mode=m;renderImport();}
+function impSetMap(i,v){
+  var mk=IMP.markets[i];if(mk===undefined) return;
+  if(!CFG.importMap) CFG.importMap={};
+  CFG.importMap[mk]=v;saveState();renderImport();
+}
+function impRun(){
+  if(!IMP.rows) return;
+  var mode=(IMP.mode==='new'&&STATE.imp)?'new':'rebuild';
+  var sel=impSelect(IMP.rows,IMP.fromT,mode);
+  if(!sel.length) return;
+  if(mode==='rebuild'&&(STATE.round>0||STATE.imp)){
+    if(!confirm('Questa operazione sostituisce i dati attuali ('+STATE.round+' turni).\nPuoi tornare indietro con "Annulla ultima importazione". Procedere?')) return;
+  }
+  var plan=impApply(sel,mode,IMP.file);
+  if(!plan) return;
+  syncSliders();cfgUpd();rebuildLogTable();renderAll();updateWeeklyStatus();saveState();
+  var rs=g('imp-result');
+  if(rs) rs.innerHTML='<div class="successbox"><strong>Importazione completata.</strong> '+plan.nTurns+' turni creati ('+plan.counts.ht+' giocate HT, '+plan.counts.x+' Back X, '+plan.counts.y+' Back Y), '+plan.counts.f+' fuori sistema, '+(plan.counts.dep+plan.counts.pre)+' movimenti di capitale. Capitale attuale: <strong>'+feu(STATE.cap)+'</strong> (uguale al saldo dell\'exchange).</div>';
+  renderImport();
+}
+function impUndo(){
+  var raw=null;try{raw=localStorage.getItem('lay_state_prev');}catch(e){}
+  if(!raw){alert('Nessuna importazione da annullare.');return;}
+  if(!confirm('Ripristinare i dati com\'erano prima dell\'ultima importazione?')) return;
+  var p=JSON.parse(raw);
+  CFG=p.cfg;STATE=p.state;normCfg();normState();MIN_STAKE=CFG.minStake||5;MC_CACHE=null;
+  try{localStorage.removeItem('lay_state_prev');}catch(e){}
+  syncSliders();cfgUpd();rebuildLogTable();renderAll();updateWeeklyStatus();saveState();
+  var rs=g('imp-result');if(rs) rs.innerHTML='<div class="infobox">Importazione annullata: dati ripristinati.</div>';
+  renderImport();
+}
+function renderImport(){
+  var last=g('imp-last');
+  if(last){
+    var h2='';
+    if(STATE.imp){
+      var im=STATE.imp,hasPrev=false;try{hasPrev=!!localStorage.getItem('lay_state_prev');}catch(e){}
+      h2+='<div class="sec">Ultima importazione</div><div class="mc" style="margin-bottom:.6rem"><div style="font-size:12px;color:#444">File: <strong>'+escH(im.file||'—')+'</strong> · '+(im.rows||0)+' righe totali · aggiornato fino al <strong>'+impFmt(im.lastT)+'</strong> · saldo exchange '+feu(im.lastSaldo)+'</div></div>';
+      if(hasPrev) h2+='<div class="btn-row"><button onclick="impUndo()" style="color:#b22;border-color:#e0b0b0">Annulla ultima importazione</button></div>';
+    }
+    var al=(STATE.adjLog||[]).slice(-10).reverse();
+    if(al.length){
+      var kl={dep:'Deposito',pre:'Prelievo',fuori:'Fuori sistema',align:'Rettifica'};
+      h2+='<div class="sec">Movimenti di capitale e giocate fuori sistema</div><div style="font-size:11px;color:#888;margin-bottom:.4rem">Non entrano nelle statistiche di P/L del sistema. Totale: depositi '+fp(STATE.adj.dep)+' · prelievi '+fp(STATE.adj.pre)+' · fuori sistema '+fp(STATE.adj.fuori)+' · rettifiche '+fp(STATE.adj.align)+'</div><div class="log-wrap" style="max-height:200px"><table><thead><tr><th>Data</th><th>Tipo</th><th>Importo</th><th>Dettaglio</th></tr></thead><tbody>';
+      al.forEach(function(a,i){h2+='<tr class="'+(i%2?'alt':'')+'"><td>'+impFmt(a.t)+'</td><td>'+(kl[a.kind]||a.kind)+'</td><td style="color:'+(a.amount>=0?'#2d7a4f':'#b22')+'">'+fp(a.amount)+'</td><td style="font-size:10px">'+escH(a.desc)+'</td></tr>';});
+      h2+='</tbody></table></div>';
+    }
+    last.innerHTML=h2;
+  }
+  var body=g('imp-body');if(!body) return;
+  if(!IMP.rows){body.innerHTML='<div class="infobox" style="margin-top:.4rem">Nessun file caricato. Scegli il CSV dell\'estratto conto per vedere l\'anteprima.</div>';return;}
+  var rows=IMP.rows;
+  var mode=(IMP.mode==='new'&&STATE.imp)?'new':'rebuild';
+  var sel=impSelect(rows,IMP.fromT,mode);
+  var plan=impItems(sel,mode==='rebuild');
+  var html='<div class="mc" style="margin:.4rem 0 .7rem"><div style="font-size:12px;color:#444"><strong>'+escH(IMP.file)+'</strong> · '+rows.length+' righe · dal '+impFmt(rows[0].t)+' al '+impFmt(rows[rows.length-1].t)+' · saldo finale <strong>'+feu(rows[rows.length-1].saldo)+'</strong></div></div>';
+  if(IMP.bad>0) html+='<div class="warnbox">'+IMP.bad+' righe con data non riconosciuta sono state ignorate.</div>';
+  if(STATE.imp){
+    html+='<div style="font-size:12px;margin-bottom:.6rem"><label style="display:block;margin-bottom:.3rem"><input type="radio" name="imp-mode" '+(mode==='new'?'checked':'')+' onchange="impSetMode(\'new\')"> Aggiungi solo le giocate nuove (dopo l\'ultima importazione)</label><label style="display:block"><input type="radio" name="imp-mode" '+(mode==='rebuild'?'checked':'')+' onchange="impSetMode(\'rebuild\')"> Ricostruisci tutto da zero (sostituisce i dati attuali)</label></div>';
+  }
+  if(mode==='rebuild'){
+    var dv=impDay(IMP.fromT);
+    html+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:.7rem;font-size:12px"><label style="color:#666">Importa a partire dal giorno</label><input type="date" value="'+dv+'" onchange="impSetFrom(this.value)" style="padding:4px 8px;border:1px solid #ccc;border-radius:6px;font-size:13px"><button onclick="impAllHistory()" style="font-size:11px;padding:4px 10px">Tutto lo storico</button></div><div style="font-size:11px;color:#888;margin-bottom:.7rem">Di default si parte dall\'ultimo deposito, cioè dal momento in cui il capitale è ripartito. Con tutto lo storico, Sharpe, Kelly e Monte Carlo mescolano periodi con capitali molto diversi.</div>';
+  }
+  /* tabella mercati */
+  var mk={};
+  sel.forEach(function(r){if(r.kind!=='bet'||r.pl===0) return;var o=mk[r.mercato]||(mk[r.mercato]={n:0,pl:0});o.n++;o.pl=r2(o.pl+r.pl);});
+  IMP.markets=Object.keys(mk).sort(function(a,b){return mk[b].n-mk[a].n;});
+  if(IMP.markets.length){
+    var opts=[['HT','Slot HT (lay)'],['X','Back X'],['Y','Back Y'],['F','Fuori sistema']];
+    html+='<div class="sec">Come classificare le giocate</div><div style="font-size:11px;color:#888;margin-bottom:.4rem">L\'estratto non dice se una giocata è lay o back né la quota: la classificazione è per mercato. Cambia le assegnazioni se serve, l\'anteprima si aggiorna.</div><div class="log-wrap" style="max-height:none"><table><thead><tr><th>Mercato</th><th>Giocate</th><th>P/L</th><th>Conta come</th></tr></thead><tbody>';
+    IMP.markets.forEach(function(m,i){
+      var cur=(CFG.importMap||{})[m]||impDefaultCat(m);
+      html+='<tr class="'+(i%2?'alt':'')+'"><td>'+escH(m)+'</td><td>'+mk[m].n+'</td><td style="color:'+(mk[m].pl>=0?'#2d7a4f':'#b22')+'">'+fp(mk[m].pl)+'</td><td><select onchange="impSetMap('+i+',this.value)" style="font-size:11px;padding:2px 4px;border:1px solid #ccc;border-radius:5px">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===cur?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></td></tr>';
+    });
+    html+='</tbody></table></div>';
+  }
+  /* anteprima */
+  var capIni=null;
+  if(mode==='rebuild'){capIni=plan.base!==null?plan.base:(sel.length?r2(sel[0].saldo-sel[0].mov):0);}
+  html+='<div class="sec">Anteprima</div><div class="g4">'
+    +'<div class="mc"><div class="ml">Slot HT (lay)</div><div class="mv">'+plan.counts.ht+'</div><div class="ms">'+plan.htTurns+' turni · '+fp(plan.pl.ht)+'</div></div>'
+    +'<div class="mc"><div class="ml">Back X</div><div class="mv">'+plan.counts.x+'</div><div class="ms">'+fp(plan.pl.x)+'</div></div>'
+    +'<div class="mc"><div class="ml">Back Y</div><div class="mv">'+plan.counts.y+'</div><div class="ms">'+fp(plan.pl.y)+'</div></div>'
+    +'<div class="mc"><div class="ml">Fuori sistema</div><div class="mv '+(plan.pl.f<0?'neg':'')+'">'+plan.counts.f+'</div><div class="ms">'+fp(plan.pl.f)+'</div></div>'
+    +'</div>';
+  html+='<div style="font-size:12px;color:#444;background:#f5f4f0;border:1px solid #e0ddd5;border-radius:8px;padding:.6rem .9rem;margin-bottom:.7rem">'
+    +(capIni!==null?'Capitale iniziale del programma: <strong>'+feu(capIni)+'</strong> · ':'')
+    +'Depositi '+fp(plan.depSum)+' · Prelievi '+fp(plan.preSum)+' · Capitale finale: <strong>'+(sel.length?feu(sel[sel.length-1].saldo):'—')+'</strong> (saldo exchange)'
+    +'</div>';
+  if(plan.pl.f<0&&plan.counts.f>0) html+='<div class="warnbox">Le giocate "fuori sistema" valgono '+fp(plan.pl.f)+': riducono il capitale reale ma non il P/L del sistema. Se qualcuna è in realtà una tua giocata Y, assegnala qui sopra.</div>';
+  if(mode==='new'&&sel.length){
+    var b0=r2(sel[0].saldo-sel[0].mov),d0=r2(b0-STATE.cap);
+    if(Math.abs(d0)>=0.01) html+='<div class="warnbox">Il capitale del programma ('+feu(STATE.cap)+') non coincide con il saldo dell\'exchange prima di queste giocate ('+feu(b0)+'): verrà registrata una rettifica di '+fp(d0)+'.</div>';
+  }
+  if(mode==='rebuild'&&STATE.round>0) html+='<div class="warnbox">Verranno sostituiti i '+STATE.round+' turni attuali. Per sicurezza esporta prima un backup JSON dal Riepilogo.</div>';
+  if(mode==='new'&&!sel.length) html+='<div class="infobox">Nessuna giocata nuova: il programma è già aggiornato a questo estratto.</div>';
+  html+='<div class="btn-row"><button onclick="impRun()" '+(sel.length?'':'disabled')+' style="background:#2d7a4f;color:#fff;border-color:#2d7a4f;font-weight:500">'+(mode==='new'?'Aggiungi '+sel.length+' righe nuove':'Importa '+sel.length+' righe')+'</button></div>';
+  html+='<div style="font-size:11px;color:#888">Le giocate vengono assegnate agli slot HT nell\'ordine di chiusura; stake e quote non sono nel file, quindi sono ricostruiti dagli importi.</div>';
+  body.innerHTML=html;
 }
 
 /* ══ PWA — SERVICE WORKER & MANIFEST ══ */
@@ -2293,7 +2694,7 @@ function exportSessionCSV(){exportCSV();}/* alias kept */
 var loaded=loadState();
 cfgUpd();
 if(!loaded) hardReset();
-else{renderAll();updateWeeklyStatus();}
+else{renderAll();updateWeeklyStatus();rebuildLogTable();}
 pwaInit();
 </script>
 </div>

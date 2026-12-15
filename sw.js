@@ -1,7 +1,7 @@
 /* Service worker: l'app funziona offline dopo la prima visita.
-   Strategia: prima la rete (così gli aggiornamenti arrivano subito),
-   se non c'è connessione si usa la copia salvata. */
-const CACHE = 'lay-sistema-v9l';
+   Strategia: prima la rete (con controllo di aggiornamento ad ogni apertura, così le
+   nuove versioni arrivano subito); se non c'è connessione si usa la copia salvata. */
+const CACHE = 'lay-sistema-v9m';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -19,7 +19,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    fetch(e.request, { cache: 'no-cache' }).then(function (res) {
       if (res && res.ok && new URL(e.request.url).origin === self.location.origin) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
